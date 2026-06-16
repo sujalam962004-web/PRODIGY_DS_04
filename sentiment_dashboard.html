@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Twitter Sentiment Analysis Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#070714;--panel:#0e0e24;--panel2:#111130;--border:#1e1e42;
+  --pos:#0ec9a8;--neg:#e6385e;--neu:#4f8ef7;--irr:#f0a500;
+  --text:#d8d8f0;--muted:#6868a0;--white:#ffffff;
+  --glow-pos:rgba(14,201,168,.15);--glow-neg:rgba(230,56,94,.15);
+}
+body{background:var(--bg);color:var(--text);font-family:'Space Grotesk',sans-serif;min-height:100vh;padding-bottom:60px}
+
+/* HEADER */
+header{
+  padding:36px 48px 28px;
+  background:linear-gradient(160deg,#0a0a22 0%,var(--bg) 100%);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:20px;
+}
+.hdr-title h1{font-family:'Space Mono',monospace;font-size:clamp(16px,2.2vw,28px);color:#fff;letter-spacing:-0.5px}
+.hdr-title h1 em{font-style:normal;color:var(--pos)}
+.hdr-title p{font-size:12px;color:var(--muted);margin-top:5px}
+.kpi-row{display:flex;gap:12px;flex-wrap:wrap}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 18px;text-align:center;min-width:90px}
+.kpi .v{font-family:'Space Mono',monospace;font-size:20px;font-weight:700}
+.kpi .l{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-top:3px}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.neu{color:var(--neu)}.irr{color:var(--irr)}
+
+/* TABS */
+nav.tabs{display:flex;gap:2px;padding:0 48px;border-bottom:1px solid var(--border);overflow-x:auto}
+.tab{background:none;border:none;border-bottom:3px solid transparent;padding:12px 22px;color:var(--muted);
+  font:500 12px 'Space Grotesk',sans-serif;cursor:pointer;transition:all .2s;text-transform:uppercase;
+  letter-spacing:.7px;margin-bottom:-1px;white-space:nowrap}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--pos);border-bottom-color:var(--pos)}
+
+/* CONTENT */
+.content{padding:32px 48px}
+.pane{display:none}.pane.active{display:block}
+
+/* PANELS */
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:26px 28px;margin-bottom:24px}
+.card h2{font-size:14px;font-weight:600;color:#fff;margin-bottom:3px}
+.card .sub{font-size:11px;color:var(--muted);margin-bottom:20px}
+
+/* GRID */
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:22px}
+@media(max-width:900px){.g2,.g3{grid-template-columns:1fr}.content,nav.tabs{padding-left:20px;padding-right:20px}}
+
+/* CONTROLS */
+.ctrl{display:flex;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap}
+.ctrl label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.ctrl select,.ctrl input[type=range]{
+  background:var(--bg);border:1px solid var(--border);border-radius:6px;
+  color:var(--text);padding:5px 10px;font:13px 'Space Grotesk',sans-serif;cursor:pointer}
+.ctrl select:focus{outline:1px solid var(--pos)}
+#top-n-val{font-family:'Space Mono',monospace;font-size:13px;color:var(--pos);min-width:26px}
+
+/* SENTIMENT PILLS */
+.legend-row{display:flex;gap:14px;flex-wrap:wrap;margin-top:14px}
+.lpill{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+.ldot{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+
+/* TOOLTIP */
+#tip{position:fixed;background:#14143a;border:1px solid var(--border);border-radius:8px;
+  padding:10px 14px;font-size:12px;color:var(--text);pointer-events:none;opacity:0;
+  transition:opacity .15s;z-index:9999;line-height:1.7;box-shadow:0 6px 28px rgba(0,0,0,.7)}
+#tip strong{color:#fff;font-size:13px;display:block;margin-bottom:3px}
+
+/* SCORE BADGE */
+.sbadge{font-family:'Space Mono',monospace;font-size:10px;padding:2px 7px;border-radius:4px;margin-left:8px}
+.sbadge.p{background:rgba(14,201,168,.15);color:var(--pos)}
+.sbadge.n{background:rgba(230,56,94,.15);color:var(--neg)}
+
+/* RANK TABLE */
+.rtable{width:100%;border-collapse:collapse;font-size:12px}
+.rtable th{color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.5px;
+  font-size:10px;padding:0 12px 10px;text-align:left}
+.rtable td{padding:8px 12px;border-top:1px solid var(--border)}
+.rtable tr:hover td{background:rgba(79,142,247,.05);cursor:pointer}
+.rk{font-family:'Space Mono',monospace;font-size:10px;color:var(--muted);
+  background:var(--bg);border-radius:4px;padding:2px 6px}
+.bari{height:6px;border-radius:3px;display:inline-block;vertical-align:middle}
+
+/* WORD CLOUD AREA */
+#wc-area{position:relative;height:280px}
+#wc-area svg{position:absolute;top:0;left:0;width:100%;height:100%}
+
+/* HEATMAP CELL */
+.hm-cell{transition:opacity .2s;cursor:pointer}
+.hm-cell:hover{opacity:.75}
+
+footer{text-align:center;font-size:11px;color:var(--muted);padding-top:16px;
+  border-top:1px solid var(--border);margin:0 48px}
+</style>
+</head>
+<body>
+<div id="tip"></div>
+
+<header>
+  <div class="hdr-title">
+    <h1>Twitter <em>Sentiment</em> Analysis</h1>
+    <p>75,682 tweets · 32 topics · Source: Twitter Entity Sentiment Dataset (Kaggle)</p>
+  </div>
+  <div class="kpi-row">
+    <div class="kpi"><div class="v" style="color:var(--text)">74,996</div><div class="l">Total Tweets</div></div>
+    <div class="kpi"><div class="v pos">27.9%</div><div class="l">Positive</div></div>
+    <div class="kpi"><div class="v neg">30.2%</div><div class="l">Negative</div></div>
+    <div class="kpi"><div class="v neu">24.5%</div><div class="l">Neutral</div></div>
+    <div class="kpi"><div class="v irr">17.4%</div><div class="l">Irrelevant</div></div>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" onclick="showTab('overview',this)">Overview</button>
+  <button class="tab" onclick="showTab('topics',this)">Topic Analysis</button>
+  <button class="tab" onclick="showTab('keywords',this)">Keywords</button>
+  <button class="tab" onclick="showTab('heatmap',this)">Heatmap</button>
+  <button class="tab" onclick="showTab('scores',this)">Net Scores</button>
+</nav>
+
+<div class="content">
+
+<!-- ══ TAB 1: OVERVIEW ══ -->
+<div id="pane-overview" class="pane active">
+  <div class="g2">
+    <div class="card">
+      <h2>Overall Sentiment Breakdown</h2>
+      <p class="sub">Share of each sentiment across all 74,996 tweets</p>
+      <svg id="donut-svg" style="width:100%;height:300px"></svg>
+    </div>
+    <div class="card">
+      <h2>Sentiment by Category</h2>
+      <p class="sub">Grouped by topic type — stacked proportion view</p>
+      <svg id="cat-svg" style="width:100%;height:300px"></svg>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Volume Comparison Across All 32 Topics</h2>
+    <p class="sub">Total tweet count per topic coloured by dominant sentiment</p>
+    <svg id="vol-svg" style="width:100%;height:260px"></svg>
+  </div>
+</div>
+
+<!-- ══ TAB 2: TOPICS ══ -->
+<div id="pane-topics" class="pane">
+  <div class="card">
+    <h2>Sentiment Breakdown by Topic</h2>
+    <p class="sub">Stacked 100% bar — drag slider to adjust count, toggle sort order</p>
+    <div class="ctrl">
+      <label>Show top</label>
+      <input type="range" id="top-n" min="5" max="32" value="20" oninput="updateTopN()">
+      <span id="top-n-val">20</span>
+      <label style="margin-left:12px">Sort by</label>
+      <select id="sort-sel" onchange="updateTopN()">
+        <option value="pos">Positive Rate ↓</option>
+        <option value="neg">Negative Rate ↓</option>
+        <option value="score">Net Score ↓</option>
+        <option value="total">Total Volume ↓</option>
+      </select>
+    </div>
+    <svg id="stacked-svg" style="width:100%"></svg>
+    <div class="legend-row">
+      <div class="lpill"><div class="ldot" style="background:var(--pos)"></div>Positive</div>
+      <div class="lpill"><div class="ldot" style="background:var(--neg)"></div>Negative</div>
+      <div class="lpill"><div class="ldot" style="background:var(--neu)"></div>Neutral</div>
+      <div class="lpill"><div class="ldot" style="background:var(--irr)"></div>Irrelevant</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TAB 3: KEYWORDS ══ -->
+<div id="pane-keywords" class="pane">
+  <div class="g2">
+    <div class="card">
+      <h2>Top Keywords — Positive Tweets</h2>
+      <p class="sub">Most frequent words in positive sentiment tweets</p>
+      <svg id="pos-words-svg" style="width:100%;height:300px"></svg>
+    </div>
+    <div class="card">
+      <h2>Top Keywords — Negative Tweets</h2>
+      <p class="sub">Most frequent words in negative sentiment tweets</p>
+      <svg id="neg-words-svg" style="width:100%;height:300px"></svg>
+    </div>
+  </div>
+  <div class="g2">
+    <div class="card">
+      <h2>Top Keywords — Neutral Tweets</h2>
+      <p class="sub">Most frequent words in neutral sentiment tweets</p>
+      <svg id="neu-words-svg" style="width:100%;height:280px"></svg>
+    </div>
+    <div class="card">
+      <h2>Top Keywords — Irrelevant Tweets</h2>
+      <p class="sub">Most frequent words in irrelevant sentiment tweets</p>
+      <svg id="irr-words-svg" style="width:100%;height:280px"></svg>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TAB 4: HEATMAP ══ -->
+<div id="pane-heatmap" class="pane">
+  <div class="card">
+    <h2>Sentiment Heatmap — Top 15 Topics</h2>
+    <p class="sub">Cell colour = % share of that sentiment within the topic · hover for details</p>
+    <svg id="hm-svg" style="width:100%;height:520px"></svg>
+  </div>
+</div>
+
+<!-- ══ TAB 5: NET SCORES ══ -->
+<div id="pane-scores" class="pane">
+  <div class="card">
+    <h2>Net Sentiment Score (PosRate − NegRate) — All 32 Topics</h2>
+    <p class="sub">Positive bars = net positive brand sentiment · negative bars = net negative</p>
+    <svg id="score-svg" style="width:100%;height:600px"></svg>
+  </div>
+  <div class="card">
+    <h2>Topic Ranking Table</h2>
+    <p class="sub">Click a row to highlight in chart above</p>
+    <table class="rtable">
+      <thead><tr><th>#</th><th>Topic</th><th>Positive</th><th>Negative</th><th>Net Score</th><th>Trend</th></tr></thead>
+      <tbody id="rank-body"></tbody>
+    </table>
+  </div>
+</div>
+
+</div><!-- /content -->
+<footer>Twitter Entity Sentiment Dataset (Kaggle) · D3.js v7 · 74,996 tweets · 32 topics · 4 sentiment classes</footer>
+
+<script>
+// ════════════════════════════
+//  EMBEDDED DATA
+// ════════════════════════════
+const DATA = {"overall":{"Positive":20932,"Negative":22624,"Neutral":18393,"Irrelevant":13047},"topics":[{"topic":"AssassinsCreed","Positive":1463,"Negative":379,"Neutral":160,"Irrelevant":265,"Total":2267,"PosRate":64.5,"NegRate":16.7,"Score":47.8},{"topic":"Borderlands","Positive":1031,"Negative":431,"Neutral":609,"Irrelevant":242,"Total":2313,"PosRate":44.6,"NegRate":18.6,"Score":26.0},{"topic":"Cyberpunk2077","Positive":967,"Negative":386,"Neutral":466,"Irrelevant":473,"Total":2292,"PosRate":42.2,"NegRate":16.8,"Score":25.4},{"topic":"RedDeadRedemption(RDR)","Positive":942,"Negative":310,"Neutral":825,"Irrelevant":212,"Total":2289,"PosRate":41.2,"NegRate":13.5,"Score":27.7},{"topic":"PlayStation5(PS5)","Positive":951,"Negative":460,"Neutral":516,"Irrelevant":397,"Total":2324,"PosRate":40.9,"NegRate":19.8,"Score":21.1},{"topic":"CallOfDutyBlackopsColdWar","Positive":866,"Negative":569,"Neutral":358,"Irrelevant":577,"Total":2370,"PosRate":36.5,"NegRate":24.0,"Score":12.5},{"topic":"Hearthstone","Positive":843,"Negative":537,"Neutral":708,"Irrelevant":230,"Total":2318,"PosRate":36.4,"NegRate":23.2,"Score":13.2},{"topic":"Nvidia","Positive":812,"Negative":524,"Neutral":878,"Irrelevant":92,"Total":2306,"PosRate":35.2,"NegRate":22.7,"Score":12.5},{"topic":"Xbox(Xseries)","Positive":792,"Negative":377,"Neutral":414,"Irrelevant":726,"Total":2309,"PosRate":34.3,"NegRate":16.3,"Score":18.0},{"topic":"HomeDepot","Positive":775,"Negative":900,"Neutral":340,"Irrelevant":295,"Total":2310,"PosRate":33.5,"NegRate":39.0,"Score":-5.5},{"topic":"CS-GO","Positive":769,"Negative":346,"Neutral":561,"Irrelevant":640,"Total":2316,"PosRate":33.2,"NegRate":14.9,"Score":18.3},{"topic":"WorldOfCraft","Positive":744,"Negative":341,"Neutral":1079,"Irrelevant":223,"Total":2387,"PosRate":31.2,"NegRate":14.3,"Score":16.9},{"topic":"Overwatch","Positive":733,"Negative":639,"Neutral":300,"Irrelevant":676,"Total":2348,"PosRate":31.2,"NegRate":27.2,"Score":4.0},{"topic":"GrandTheftAuto(GTA)","Positive":632,"Negative":602,"Neutral":323,"Irrelevant":771,"Total":2328,"PosRate":27.1,"NegRate":25.9,"Score":1.2},{"topic":"ApexLegends","Positive":644,"Negative":597,"Neutral":953,"Irrelevant":195,"Total":2389,"PosRate":27.0,"NegRate":25.0,"Score":2.0},{"topic":"TomClancysGhostRecon","Positive":617,"Negative":906,"Neutral":796,"Irrelevant":24,"Total":2343,"PosRate":26.3,"NegRate":38.7,"Score":-12.4},{"topic":"Microsoft","Positive":616,"Negative":771,"Neutral":831,"Irrelevant":171,"Total":2389,"PosRate":25.8,"NegRate":32.3,"Score":-6.5},{"topic":"LeagueOfLegends","Positive":624,"Negative":640,"Neutral":832,"Irrelevant":318,"Total":2414,"PosRate":25.8,"NegRate":26.5,"Score":-0.7},{"topic":"Battlefield","Positive":589,"Negative":471,"Neutral":355,"Irrelevant":927,"Total":2342,"PosRate":25.1,"NegRate":20.1,"Score":5.0},{"topic":"Dota2","Positive":586,"Negative":775,"Neutral":599,"Irrelevant":426,"Total":2386,"PosRate":24.6,"NegRate":32.5,"Score":-7.9},{"topic":"Fortnite","Positive":558,"Negative":710,"Neutral":163,"Irrelevant":852,"Total":2283,"PosRate":24.4,"NegRate":31.1,"Score":-6.7},{"topic":"Verizon","Positive":535,"Negative":1105,"Neutral":575,"Irrelevant":182,"Total":2397,"PosRate":22.3,"NegRate":46.1,"Score":-23.8},{"topic":"TomClancysRainbowSix","Positive":525,"Negative":1124,"Neutral":653,"Irrelevant":97,"Total":2399,"PosRate":21.9,"NegRate":46.9,"Score":-25.0},{"topic":"FIFA","Positive":503,"Negative":1185,"Neutral":106,"Irrelevant":568,"Total":2362,"PosRate":21.3,"NegRate":50.2,"Score":-28.9},{"topic":"CallOfDuty","Positive":451,"Negative":891,"Neutral":382,"Irrelevant":683,"Total":2407,"PosRate":18.7,"NegRate":37.0,"Score":-18.3},{"topic":"NBA2K","Positive":425,"Negative":1486,"Neutral":273,"Irrelevant":180,"Total":2364,"PosRate":18.0,"NegRate":62.9,"Score":-44.9},{"topic":"PlayerUnknownsBattlegrounds(PUBG)","Positive":407,"Negative":688,"Neutral":267,"Irrelevant":910,"Total":2272,"PosRate":17.9,"NegRate":30.3,"Score":-12.4},{"topic":"MaddenNFL","Positive":404,"Negative":1712,"Neutral":199,"Irrelevant":91,"Total":2406,"PosRate":16.8,"NegRate":71.2,"Score":-54.4},{"topic":"Google","Positive":363,"Negative":599,"Neutral":816,"Irrelevant":520,"Total":2298,"PosRate":15.8,"NegRate":26.1,"Score":-10.3},{"topic":"Amazon","Positive":315,"Negative":581,"Neutral":1225,"Irrelevant":189,"Total":2310,"PosRate":13.6,"NegRate":25.2,"Score":-11.6},{"topic":"johnson&johnson","Positive":273,"Negative":858,"Neutral":1032,"Irrelevant":200,"Total":2363,"PosRate":11.6,"NegRate":36.3,"Score":-24.7},{"topic":"Facebook","Positive":177,"Negative":724,"Neutral":799,"Irrelevant":695,"Total":2395,"PosRate":7.4,"NegRate":30.2,"Score":-22.8}],"categories":[{"cat":"Tech & Social","Total":14095,"Positive":2818,"Negative":4304,"Neutral":5124,"Irrelevant":1849},{"cat":"Gaming (AAA)","Total":16295,"Positive":5910,"Negative":3608,"Neutral":2869,"Irrelevant":3908},{"cat":"Gaming (Online)","Total":18726,"Positive":5164,"Negative":4932,"Neutral":4383,"Irrelevant":4247},{"cat":"Sports Gaming","Total":7132,"Positive":1332,"Negative":4383,"Neutral":578,"Irrelevant":839},{"cat":"Hardware","Total":4633,"Positive":1743,"Negative":837,"Neutral":930,"Irrelevant":1123},{"cat":"Other","Total":14115,"Positive":3965,"Negative":4560,"Neutral":4509,"Irrelevant":1081}],"words":{"Positive":[{"word":"game","count":2513},{"word":"love","count":1823},{"word":"good","count":1646},{"word":"can","count":1505},{"word":"like","count":1385},{"word":"really","count":1307},{"word":"new","count":1229},{"word":"out","count":1156},{"word":"best","count":1150},{"word":"now","count":1132},{"word":"one","count":1089},{"word":"play","count":1071},{"word":"time","count":1038},{"word":"great","count":995},{"word":"more","count":962}],"Negative":[{"word":"game","count":4770},{"word":"can","count":2545},{"word":"why","count":1837},{"word":"your","count":1835},{"word":"like","count":1669},{"word":"shit","count":1542},{"word":"now","count":1437},{"word":"fix","count":1331},{"word":"out","count":1312},{"word":"fuck","count":1290},{"word":"about","count":1235},{"word":"play","count":1225},{"word":"please","count":1138},{"word":"fucking","count":1122},{"word":"eamaddennfl","count":1104}],"Neutral":[{"word":"johnson","count":1952},{"word":"game","count":1465},{"word":"amazon","count":1419},{"word":"out","count":1249},{"word":"your","count":1048},{"word":"now","count":1042},{"word":"facebook","count":1027},{"word":"can","count":956},{"word":"google","count":939},{"word":"like","count":932},{"word":"new","count":906},{"word":"one","count":894},{"word":"more","count":870},{"word":"play","count":850},{"word":"microsoft","count":835}],"Irrelevant":[{"word":"player","count":1146},{"word":"like","count":1023},{"word":"ban","count":1007},{"word":"see","count":956},{"word":"out","count":892},{"word":"can","count":859},{"word":"game","count":840},{"word":"people","count":782},{"word":"your","count":744},{"word":"love","count":698},{"word":"about","count":698},{"word":"one","count":686},{"word":"good","count":679},{"word":"best","count":636},{"word":"unk","count":621}]},"heatmap":[{"topic":"AssassinsCreed","Positive":64.5,"Negative":16.7,"Neutral":7.1,"Irrelevant":11.7},{"topic":"Borderlands","Positive":44.6,"Negative":18.6,"Neutral":26.3,"Irrelevant":10.5},{"topic":"Cyberpunk2077","Positive":42.2,"Negative":16.8,"Neutral":20.3,"Irrelevant":20.6},{"topic":"RedDeadRedemption(RDR)","Positive":41.2,"Negative":13.5,"Neutral":36.0,"Irrelevant":9.3},{"topic":"PlayStation5(PS5)","Positive":40.9,"Negative":19.8,"Neutral":22.2,"Irrelevant":17.1},{"topic":"CallOfDutyBlackopsColdWar","Positive":36.5,"Negative":24.0,"Neutral":15.1,"Irrelevant":24.3},{"topic":"Hearthstone","Positive":36.4,"Negative":23.2,"Neutral":30.5,"Irrelevant":9.9},{"topic":"Nvidia","Positive":35.2,"Negative":22.7,"Neutral":38.1,"Irrelevant":4.0},{"topic":"Xbox(Xseries)","Positive":34.3,"Negative":16.3,"Neutral":17.9,"Irrelevant":31.4},{"topic":"HomeDepot","Positive":33.5,"Negative":39.0,"Neutral":14.7,"Irrelevant":12.8},{"topic":"CS-GO","Positive":33.2,"Negative":14.9,"Neutral":24.2,"Irrelevant":27.6},{"topic":"WorldOfCraft","Positive":31.2,"Negative":14.3,"Neutral":45.2,"Irrelevant":9.3},{"topic":"Overwatch","Positive":31.2,"Negative":27.2,"Neutral":12.8,"Irrelevant":28.8},{"topic":"GrandTheftAuto(GTA)","Positive":27.1,"Negative":25.9,"Neutral":13.9,"Irrelevant":33.1},{"topic":"ApexLegends","Positive":27.0,"Negative":25.0,"Neutral":39.9,"Irrelevant":8.2}],"total":74996};
+
+const SENTS=['Positive','Negative','Neutral','Irrelevant'];
+const SCOL={Positive:'#0ec9a8',Negative:'#e6385e',Neutral:'#4f8ef7',Irrelevant:'#f0a500'};
+const BG='#070714',PANEL='#0e0e24',BORDER='#1e1e42',MUTED='#6868a0',TEXT='#d8d8f0';
+
+// Tooltip
+const TIP=document.getElementById('tip');
+function tip(html,e){TIP.innerHTML=html;TIP.style.opacity=1;mv(e)}
+function mv(e){TIP.style.left=(e.clientX+14)+'px';TIP.style.top=(e.clientY-8)+'px'}
+function ht(){TIP.style.opacity=0}
+const pct=v=>v.toFixed(1)+'%';
+const fmt=v=>v>=1e6?`${(v/1e6).toFixed(1)}M`:v>=1e3?`${(v/1e3).toFixed(0)}K`:`${v}`;
+
+// ─── HELPERS ───
+function svgSetup(id,H){
+  const el=document.getElementById(id);
+  const W=el.parentElement.clientWidth||700;
+  el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  el.setAttribute('height',H);
+  d3.select('#'+id).selectAll('*').remove();
+  return {W,svg:d3.select('#'+id)};
+}
+function grid(g,axis,cls){
+  g.append('g').attr('class',cls||'grid-g')
+   .call(axis).select('.domain').remove();
+  g.selectAll((cls?'.'+cls:'g.grid-g')+' line')
+   .attr('stroke',BORDER).attr('stroke-dasharray','4,3').attr('stroke-width',.7).attr('stroke-opacity',.8);
+  g.selectAll((cls?'.'+cls:'g.grid-g')+' text').remove();
+}
+
+// ════════════════════════════
+//  TAB SWITCHING
+// ════════════════════════════
+function showTab(name,btn){
+  document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+  document.getElementById('pane-'+name).classList.add('active');
+  btn.classList.add('active');
+  const draws={overview:drawOverview,topics:drawTopics,keywords:drawKeywords,heatmap:drawHeatmap,scores:drawScores};
+  draws[name]&&draws[name]();
+}
+
+// ════════════════════════════
+//  1. OVERVIEW
+// ════════════════════════════
+function drawOverview(){drawDonut();drawCat();drawVolume()}
+
+function drawDonut(){
+  const H=300;const{W,svg}=svgSetup('donut-svg',H);
+  const r=Math.min(W/2,H/2)-28;
+  const g=svg.append('g').attr('transform',`translate(${W/2},${H/2})`);
+  const total=Object.values(DATA.overall).reduce((a,b)=>a+b,0);
+  const pie=d3.pie().value(d=>d[1]).sort(null);
+  const arc=d3.arc().innerRadius(r*.44).outerRadius(r);
+  const arcs=g.selectAll('path').data(pie(Object.entries(DATA.overall))).enter().append('g');
+  arcs.append('path').attr('d',arc)
+    .attr('fill',d=>SCOL[d.data[0]])
+    .attr('stroke',BG).attr('stroke-width',2.5)
+    .attr('class','hm-cell')
+    .on('mouseover',(e,d)=>tip(`<strong>${d.data[0]}</strong>${fmt(d.data[1])} tweets · ${pct(d.data[1]/total*100)}`,e))
+    .on('mousemove',mv).on('mouseout',ht);
+  // pct labels
+  arcs.append('text').attr('transform',d=>`translate(${d3.arc().innerRadius(r*.72).outerRadius(r*.72).centroid(d)})`)
+    .attr('text-anchor','middle').attr('fill','#fff').attr('font-size',10).attr('font-weight','700')
+    .text(d=>pct(d.data[1]/total*100));
+  // centre
+  g.append('text').attr('y',-6).attr('text-anchor','middle').attr('fill','#fff').attr('font-size',18).attr('font-weight','700').attr('font-family',"'Space Mono',monospace").text(fmt(total));
+  g.append('text').attr('y',16).attr('text-anchor','middle').attr('fill',MUTED).attr('font-size',10).text('total tweets');
+  // legend
+  const leg=svg.append('g').attr('transform',`translate(${W-90},${H/2-40})`);
+  SENTS.forEach((s,i)=>{
+    leg.append('rect').attr('y',i*22).attr('width',10).attr('height',10).attr('rx',2).attr('fill',SCOL[s]);
+    leg.append('text').attr('x',15).attr('y',i*22+9).attr('fill',MUTED).attr('font-size',10).text(s);
+  });
+}
+
+function drawCat(){
+  const m={l:110,r:16,t:16,b:36};const H=300;
+  const{W,svg}=svgSetup('cat-svg',H);
+  const w=W-m.l-m.r,h=H-m.t-m.b;
+  const g=svg.append('g').attr('transform',`translate(${m.l},${m.t})`);
+  const cats=DATA.categories;
+  const y=d3.scaleBand().domain(cats.map(d=>d.cat)).range([0,h]).padding(.22);
+  grid(g,d3.axisLeft(y).tickSize(-w).tickFormat(''));
+  let left=cats.map(()=>0);
+  SENTS.forEach(s=>{
+    g.selectAll('.b-'+s).data(cats).enter().append('rect')
+      .attr('y',d=>y(d.cat)).attr('height',y.bandwidth())
+      .attr('x',(_,i)=>left[i]).attr('rx',2)
+      .attr('width',d=>{ const w2=d[s]/d.Total*(w); left[cats.indexOf(d)]+=w2; return w2; })
+      .attr('fill',SCOL[s]).attr('class','hm-cell')
+      .on('mouseover',(e,d)=>tip(`<strong>${d.cat}</strong><br>${s}: ${fmt(d[s])} (${pct(d[s]/d.Total*100)})`,e))
+      .on('mousemove',mv).on('mouseout',ht);
+  });
+  g.append('g').call(d3.axisLeft(y)).select('.domain').remove();
+  g.selectAll('.tick text').attr('fill',TEXT).attr('font-size',10);
+  g.selectAll('.tick line').remove();
+  g.append('g').attr('transform',`translate(0,${h})`).call(d3.axisBottom(d3.scaleLinear().domain([0,1]).range([0,w])).ticks(5).tickFormat(d=>d*100+'%')).select('.domain').remove();
+  g.selectAll('.tick text').attr('fill',MUTED).attr('font-size',9);
+}
+
+function drawVolume(){
+  const m={l:160,r:20,t:12,b:36};const H=260;
+  const{W,svg}=svgSetup('vol-svg',H);
+  const w=W-m.l-m.r,h=H-m.t-m.b;
+  const g=svg.append('g').attr('transform',`translate(${m.l},${m.t})`);
+  const sorted=[...DATA.topics].sort((a,b)=>b.Total-a.Total);
+  const x=d3.scaleLinear().domain([0,d3.max(sorted,d=>d.Total)*1.05]).range([0,w]);
+  const y=d3.scaleBand().domain(sorted.map(d=>d.topic)).range([0,h]).padding(.2);
+  grid(g,d3.axisTop(x).ticks(5).tickSize(h).tickFormat(''),'vg');
+  g.selectAll('.vbar').data(sorted).enter().append('rect')
+    .attr('class','hm-cell').attr('y',d=>y(d.topic)).attr('height',y.bandwidth())
+    .attr('x',0).attr('rx',3)
+    .attr('fill',d=>d.Score>=10?SCOL.Positive:d.Score<=-10?SCOL.Negative:SCOL.Neutral)
+    .attr('opacity',.85)
+    .on('mouseover',(e,d)=>tip(`<strong>${d.topic}</strong><br>Total: ${fmt(d.Total)} · Score: ${d.Score>0?'+':''}${d.Score}`,e))
+    .on('mousemove',mv).on('mouseout',ht)
+    .transition().duration(500).attr('width',d=>x(d.Total));
+  g.append('g').call(d3.axisLeft(y)).select('.domain').remove();
+  g.selectAll('.tick text').attr('fill',TEXT).attr('font-size',8.5);
+  g.selectAll('.tick line').remove();
+  g.append('g').attr('transform',`translate(0,${h})`).call(d3.axisBottom(x).ticks(5).tickFormat(fmt)).select('.domain').remove();
+}
+
+// ════════════════════════════
+//  2. TOPICS
+// ════════════════════════════
+let curN=20,curSort='pos';
+function updateTopN(){
+  curN=+document.getElementById('top-n').value;
+  document.getElementById('top-n-val').textContent=curN;
+  curSort=document.getElementById('sort-sel').value;
+  drawTopics();
+}
+function drawTopics(){
+  const sortFns={pos:(a,b)=>b.PosRate-a.PosRate,neg:(a,b)=>b.NegRate-a.NegRate,score:(a,b)=>b.Score-a.Score,total:(a,b)=>b.Total-a.Total};
+  const data=[...DATA.topics].sort(sortFns[curSort]).slice(0,curN);
+  const m={l:180,r:80,t:12,b:30};
+  const bH=26,gap=6;
+  const H=data.length*(bH+gap)+m.t+m.b;
+  const el=document.getElementById('stacked-svg');
+  const W=el.parentElement.clientWidth||800;
+  el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  el.setAttribute('height',H);
+  d3.select('#stacked-svg').selectAll('*').remove();
+  const svg=d3.select('#stacked-svg');
+  const w=W-m.l-m.r,h=H-m.t-m.b;
+  const g=svg.append('g').attr('transform',`translate(${m.l},${m.t})`);
+  const yi=i=>i*(bH+gap);
+  // Draw bars
+  data.forEach((d,i)=>{
+    let lft=0;
+    SENTS.forEach(s=>{
+      const pv=d[s]/d.Total*w;
+      g.append('rect').attr('x',lft).attr('y',yi(i)).attr('width',pv).attr('height',bH).attr('rx',2)
+        .attr('fill',SCOL[s]).attr('class','hm-cell')
+        .on('mouseover',(e)=>tip(`<strong>${d.topic}</strong><br>${s}: ${fmt(d[s])} (${pct(d[s]/d.Total*100)})<br>Net Score: ${d.Score>0?'+':''}${d.Score}`,e))
+        .on('mousemove',mv).on('mouseout',ht);
+      lft+=pv;
+    });
+    // topic label
+    g.append('text').attr('x',-8).attr('y',yi(i)+bH/2+1).attr('dominant-baseline','middle')
+      .attr('text-anchor','end').attr('fill',TEXT).attr('font-size',9.5).text(d.topic.length>22?d.topic.slice(0,21)+'…':d.topic);
+    // score
+    g.append('text').attr('x',w+6).attr('y',yi(i)+bH/2+1).attr('dominant-baseline','middle')
+      .attr('fill',d.Score>=0?SCOL.Positive:SCOL.Negative).attr('font-size',9)
+      .attr('font-family',"'Space Mono',monospace").text((d.Score>0?'+':'')+d.Score);
+  });
+  // x axis
+  const x=d3.scaleLinear().domain([0,1]).range([0,w]);
+  g.append('g').attr('transform',`translate(0,${h})`).call(d3.axisBottom(x).ticks(5).tickFormat(d=>d*100+'%')).select('.domain').remove();
+  g.selectAll('.tick text').attr('fill',MUTED).attr('font-size',9);
+}
+
+// ════════════════════════════
+//  3. KEYWORDS
+// ════════════════════════════
+function drawKeywords(){
+  drawWordBar('pos-words-svg','Positive',300);
+  drawWordBar('neg-words-svg','Negative',300);
+  drawWordBar('neu-words-svg','Neutral',280);
+  drawWordBar('irr-words-svg','Irrelevant',280);
+}
+function drawWordBar(id,sent,H){
+  const m={l:70,r:16,t:16,b:36};
+  const{W,svg}=svgSetup(id,H);
+  const w=W-m.l-m.r,h=H-m.t-m.b;
+  const g=svg.append('g').attr('transform',`translate(${m.l},${m.t})`);
+  const words=DATA.words[sent];
+  const x=d3.scaleLinear().domain([0,words[0].count*1.1]).range([0,w]);
+  const y=d3.scaleBand().domain(words.map(d=>d.word)).range([0,h]).padding(.2);
+  grid(g,d3.axisLeft(y).tickSize(-w).tickFormat(''),'wg');
+  g.selectAll('.wbar').data(words).enter().append('rect')
+    .attr('class','hm-cell').attr('y',d=>y(d.word)).attr('height',y.bandwidth())
+    .attr('x',0).attr('rx',3).attr('fill',SCOL[sent]).attr('opacity',.85)
+    .on('mouseover',(e,d)=>tip(`<strong>"${d.word}"</strong><br>${fmt(d.count)} occurrences in ${sent} tweets`,e))
+    .on('mousemove',mv).on('mouseout',ht)
+    .transition().duration(400).attr('width',d=>x(d.count));
+  // value labels
+  g.selectAll('.wlbl').data(words).enter().append('text')
+    .attr('x',d=>x(d.count)+4).attr('y',d=>y(d.word)+y.bandwidth()/2+1)
+    .attr('dominant-baseline','middle').attr('fill',MUTED).attr('font-size',9)
+    .text(d=>fmt(d.count));
+  g.append('g').call(d3.axisLeft(y)).select('.domain').remove();
+  g.selectAll('.tick text').attr('fill',TEXT).attr('font-size',10);
+  g.selectAll('.tick line').remove();
+  g.append('g').attr('transform',`translate(0,${h})`).call(d3.axisBottom(x).ticks(4).tickFormat(fmt)).select('.domain').remove();
+}
+
+// ════════════════════════════
+//  4. HEATMAP
+// ════════════════════════════
+function drawHeatmap(){
+  const m={l:190,r:20,t:80,b:20};const H=520;
+  const{W,svg}=svgSetup('hm-svg',H);
+  const w=W-m.l-m.r,h=H-m.t-m.b;
+  const g=svg.append('g').attr('transform',`translate(${m.l},${m.t})`);
+  const rows=DATA.heatmap;
+  const cols=SENTS;
+  const cellW=w/cols.length,cellH=h/rows.length;
+  const colorScales={
+    Positive:d3.scaleSequential().domain([0,70]).interpolator(d3.interpolate('#0e0e24','#0ec9a8')),
+    Negative:d3.scaleSequential().domain([0,70]).interpolator(d3.interpolate('#0e0e24','#e6385e')),
+    Neutral: d3.scaleSequential().domain([0,70]).interpolator(d3.interpolate('#0e0e24','#4f8ef7')),
+    Irrelevant:d3.scaleSequential().domain([0,70]).interpolator(d3.interpolate('#0e0e24','#f0a500')),
+  };
+  rows.forEach((row,ri)=>{
+    cols.forEach((col,ci)=>{
+      const val=row[col];
+      g.append('rect')
+        .attr('x',ci*cellW+1).attr('y',ri*cellH+1)
+        .attr('width',cellW-2).attr('height',cellH-2)
+        .attr('rx',4).attr('fill',colorScales[col](val)).attr('class','hm-cell')
+        .on('mouseover',(e)=>tip(`<strong>${row.topic}</strong><br>${col}: ${val}%`,e))
+        .on('mousemove',mv).on('mouseout',ht);
+      g.append('text').attr('x',ci*cellW+cellW/2).attr('y',ri*cellH+cellH/2+1)
+        .attr('text-anchor','middle').attr('dominant-baseline','middle')
+        .attr('fill',val>30?'#fff':'rgba(255,255,255,.45)').attr('font-size',11).attr('font-weight',val>30?'600':'400')
+        .text(val+'%');
+    });
+    g.append('text').attr('x',-6).attr('y',ri*cellH+cellH/2+1).attr('text-anchor','end')
+      .attr('dominant-baseline','middle').attr('fill',TEXT).attr('font-size',10)
+      .text(row.topic.length>22?row.topic.slice(0,21)+'…':row.topic);
+  });
+  // col headers
+  cols.forEach((c,ci)=>{
+    g.append('rect').attr('x',ci*cellW+cellW*.15).attr('y',-56).attr('width',cellW*.7).attr('height',22).attr('rx',6).attr('fill',SCOL[c]).attr('opacity',.2);
+    g.append('text').attr('x',ci*cellW+cellW/2).attr('y',-42).attr('text-anchor','middle').attr('fill',SCOL[c]).attr('font-size',12).attr('font-weight','600').text(c);
+    // gradient bar
+    const grad=svg.append('defs').append('linearGradient').attr('id','grad-'+c).attr('x1','0%').attr('x2','100%');
+    grad.append('stop').attr('offset','0%').attr('stop-color','#0e0e24');
+    grad.append('stop').attr('offset','100%').attr('stop-color',SCOL[c]);
+    g.append('rect').attr('x',ci*cellW+4).attr('y',-22).attr('width',cellW-8).attr('height',8).attr('rx',3).attr('fill',`url(#grad-${c})`);
+    g.append('text').attr('x',ci*cellW+4).attr('y',-26).attr('fill',MUTED).attr('font-size',8).text('0%');
+    g.append('text').attr('x',ci*cellW+cellW-4).attr('y',-26).attr('text-anchor','end').attr('fill',MUTED).attr('font-size',8).text('70%');
+  });
+}
+
+// ════════════════════════════
+//  5. NET SCORES
+// ════════════════════════════
+let hlTopic=null;
+function drawScores(){
+  const sorted=[...DATA.topics].sort((a,b)=>a.Score-b.Score);
+  const m={l:190,r:60,t:16,b:36};
+  const bH=14,gap=4;
+  const H=sorted.length*(bH+gap)+m.t+m.b;
+  const el=document.getElementById('score-svg');
+  const W=el.parentElement.clientWidth||800;
+  el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  el.setAttribute('height',H);
+  d3.select('#score-svg').selectAll('*').remove();
+  const svg=d3.select('#score-svg');
+  const w=W-m.l-m.r,h=H-m.t-m.b;
+  const g=svg.append('g').attr('transform',`translate(${m.l},${m.t})`);
+  const ext=d3.max(sorted,d=>Math.abs(d.Score));
+  const x=d3.scaleLinear().domain([-ext*1.1,ext*1.1]).range([0,w]);
+  const zero=x(0);
+  sorted.forEach((d,i)=>{
+    const y=i*(bH+gap);
+    const xv=x(d.Score),col=d.Score>=0?SCOL.Positive:SCOL.Negative;
+    g.append('rect').attr('x',Math.min(xv,zero)).attr('y',y).attr('height',bH).attr('rx',2)
+      .attr('width',Math.abs(xv-zero)).attr('fill',col)
+      .attr('opacity',hlTopic&&hlTopic!==d.topic?.3:.85).attr('class','hm-cell')
+      .on('mouseover',(e)=>tip(`<strong>${d.topic}</strong><br>Score: ${d.Score>0?'+':''}${d.Score}<br>Pos: ${d.PosRate}% | Neg: ${d.NegRate}%`,e))
+      .on('mousemove',mv).on('mouseout',ht);
+    g.append('text').attr('x',xv+(d.Score>=0?4:-4)).attr('y',y+bH/2+1).attr('dominant-baseline','middle')
+      .attr('text-anchor',d.Score>=0?'start':'end').attr('fill',col).attr('font-size',8).attr('font-family',"'Space Mono',monospace")
+      .text((d.Score>0?'+':'')+d.Score);
+    g.append('text').attr('x',zero-6).attr('y',y+bH/2+1).attr('dominant-baseline','middle')
+      .attr('text-anchor','end').attr('fill',TEXT).attr('font-size',9)
+      .text(d.topic.length>22?d.topic.slice(0,21)+'…':d.topic);
+  });
+  g.append('line').attr('x1',zero).attr('x2',zero).attr('y1',0).attr('y2',h).attr('stroke',BORDER).attr('stroke-width',1.5);
+  g.append('g').attr('transform',`translate(0,${h})`).call(d3.axisBottom(x).ticks(8)).select('.domain').remove();
+  g.selectAll('.tick text').attr('fill',MUTED).attr('font-size',9);
+
+  // Table
+  const tbody=document.getElementById('rank-body');
+  const ranked=[...DATA.topics].sort((a,b)=>b.Score-a.Score);
+  tbody.innerHTML=ranked.map((d,i)=>`<tr onclick="hlScore('${d.topic}')">
+    <td><span class="rk">${i+1}</span></td>
+    <td style="color:${TEXT}">${d.topic}</td>
+    <td class="pos" style="font-family:'Space Mono',monospace;font-size:11px">${d.PosRate}%</td>
+    <td class="neg" style="font-family:'Space Mono',monospace;font-size:11px">${d.NegRate}%</td>
+    <td style="font-family:'Space Mono',monospace;font-size:11px;color:${d.Score>=0?SCOL.Positive:SCOL.Negative}">${d.Score>0?'+':''}${d.Score}</td>
+    <td><span class="bari" style="width:${Math.abs(d.Score/55*120)}px;background:${d.Score>=0?SCOL.Positive:SCOL.Negative}"></span></td>
+  </tr>`).join('');
+}
+function hlScore(t){hlTopic=hlTopic===t?null:t;drawScores()}
+
+// INIT
+window.addEventListener('load',()=>drawOverview());
+window.addEventListener('resize',()=>{
+  const a=document.querySelector('.pane.active').id.replace('pane-','');
+  const draws={overview:drawOverview,topics:drawTopics,keywords:drawKeywords,heatmap:drawHeatmap,scores:drawScores};
+  draws[a]&&draws[a]();
+});
+</script>
+</body>
+</html>
